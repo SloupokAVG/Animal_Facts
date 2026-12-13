@@ -15,11 +15,12 @@ class SecondFragment : Fragment() {
     private var _binding: FragmentSecondBinding? = null
     private val binding get() = _binding!!
 
-    private val questions = QuizRepository.getQuestions()
+    private var questions: List<Question> = emptyList()
     private var currentIndex = 0
     private var score = 0
     private var isAnswered = false
     private var isGameFinished = false
+    private var currentOptions: List<String> = emptyList()
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
@@ -32,6 +33,20 @@ class SecondFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        if (savedInstanceState != null) {
+            val savedIds = savedInstanceState.getIntArray("QUESTION_IDS") ?: intArrayOf()
+            val allMap = QuizRepository.getQuestions().associateBy { it.id }
+            questions = savedIds.toList().mapNotNull { allMap[it] }
+            currentIndex = savedInstanceState.getInt("CURRENT_INDEX", 0)
+            score = savedInstanceState.getInt("SCORE", 0)
+            isAnswered = savedInstanceState.getBoolean("IS_ANSWERED", false)
+            isGameFinished = savedInstanceState.getBoolean("IS_FINISHED", false)
+            currentOptions = savedInstanceState.getStringArrayList("CURRENT_OPTIONS") ?: emptyList()
+        } else {
+            questions = QuizRepository.getQuestions().shuffled()
+            prepareCurrentOptions()
+        }
+
         val optionButtons = listOf(
             binding.btnOption1,
             binding.btnOption2,
@@ -39,7 +54,11 @@ class SecondFragment : Fragment() {
             binding.btnOption4
         )
 
-        showQuestion(optionButtons)
+        if (isGameFinished) {
+            showFinalResult(optionButtons)
+        } else {
+            showQuestion(optionButtons)
+        }
 
         optionButtons.forEachIndexed { index, button ->
             button.setOnClickListener {
@@ -57,27 +76,48 @@ class SecondFragment : Fragment() {
 
             currentIndex++
             if (currentIndex < questions.size) {
+                isAnswered = false
+                prepareCurrentOptions()
                 showQuestion(optionButtons)
             } else {
+                GameStorage.saveBestScore(requireContext(), score)
                 showFinalResult(optionButtons)
             }
         }
     }
 
-    private fun showQuestion(buttons: List<Button>) {
-        isAnswered = false
-        val question = questions[currentIndex]
+    private fun prepareCurrentOptions() {
+        val q = questions[currentIndex]
+        currentOptions = (q.wrongOptions + q.animalName).shuffled()
+    }
 
-        binding.tvProgress.text = "Вопрос ${currentIndex + 1} из ${questions.size}"
+    private fun showQuestion(buttons: List<Button>) {
+        val question = questions[currentIndex]
+        val unlockedCount = QuizRepository.getQuestions().count { GameStorage.isUnlocked(requireContext(), it.id) }
+
+        binding.tvProgress.text = "Вопрос ${currentIndex + 1}/${questions.size} | Верно: $score | В коллекции: $unlockedCount/${questions.size}"
         binding.tvFact.text = question.factText
-        binding.ivAnimal.setImageResource(question.imageResId)
-        binding.tvExplanation.visibility = View.GONE
-        binding.btnNext.visibility = View.GONE
+
+        if (isAnswered) {
+            binding.ivAnimal.setImageResource(question.imageResId)
+            binding.tvExplanation.text = "Добавлено в энциклопедию!\n${question.explanation}"
+            binding.tvExplanation.visibility = View.VISIBLE
+            binding.btnNext.text = if (currentIndex == questions.size - 1) "Завершить" else "Следующий вопрос"
+            binding.btnNext.visibility = View.VISIBLE
+        } else {
+            binding.ivAnimal.setImageResource(android.R.drawable.ic_menu_help)
+            binding.tvExplanation.visibility = View.GONE
+            binding.btnNext.visibility = View.GONE
+        }
 
         buttons.forEachIndexed { index, button ->
             button.visibility = View.VISIBLE
-            button.text = question.options[index]
-            button.setBackgroundColor(Color.parseColor("#6200EE"))
+            button.text = currentOptions[index]
+            if (isAnswered && currentOptions[index] == question.animalName) {
+                button.setBackgroundColor(Color.parseColor("#2E7D32"))
+            } else {
+                button.setBackgroundColor(Color.parseColor("#6200EE"))
+            }
             button.setTextColor(Color.WHITE)
         }
     }
@@ -85,16 +125,23 @@ class SecondFragment : Fragment() {
     private fun checkAnswer(selectedIndex: Int, buttons: List<Button>) {
         isAnswered = true
         val question = questions[currentIndex]
+        val selectedText = currentOptions[selectedIndex]
 
-        if (selectedIndex == question.correctAnswerIndex) {
+        if (selectedText == question.animalName) {
             score++
+            GameStorage.unlockAnimal(requireContext(), question.id)
             buttons[selectedIndex].setBackgroundColor(Color.parseColor("#2E7D32"))
+            binding.tvExplanation.text = "Верно! Животное «${question.animalName}» добавлено в энциклопедию!\n\n${question.explanation}"
         } else {
             buttons[selectedIndex].setBackgroundColor(Color.parseColor("#C62828"))
-            buttons[question.correctAnswerIndex].setBackgroundColor(Color.parseColor("#2E7D32"))
+            val correctIdx = currentOptions.indexOf(question.animalName)
+            if (correctIdx >= 0) {
+                buttons[correctIdx].setBackgroundColor(Color.parseColor("#2E7D32"))
+            }
+            binding.tvExplanation.text = "Неверно! Это ${question.animalName}.\n\n${question.explanation}"
         }
 
-        binding.tvExplanation.text = question.explanation
+        binding.ivAnimal.setImageResource(question.imageResId)
         binding.tvExplanation.visibility = View.VISIBLE
         binding.btnNext.text = if (currentIndex == questions.size - 1) "Завершить" else "Следующий вопрос"
         binding.btnNext.visibility = View.VISIBLE
@@ -106,10 +153,21 @@ class SecondFragment : Fragment() {
         binding.ivAnimal.visibility = View.GONE
         binding.tvExplanation.visibility = View.GONE
 
+        val unlockedCount = QuizRepository.getQuestions().count { GameStorage.isUnlocked(requireContext(), it.id) }
         binding.tvProgress.text = "Игра окончена!"
-        binding.tvFact.text = "Ваш результат: $score из ${questions.size} правильных ответов!"
+        binding.tvFact.text = "Правильных ответов: $score из ${questions.size}\nСобрано в энциклопедии: $unlockedCount из ${questions.size}"
         binding.btnNext.text = "Вернуться в меню"
         binding.btnNext.visibility = View.VISIBLE
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putIntArray("QUESTION_IDS", questions.map { it.id }.toIntArray())
+        outState.putInt("CURRENT_INDEX", currentIndex)
+        outState.putInt("SCORE", score)
+        outState.putBoolean("IS_ANSWERED", isAnswered)
+        outState.putBoolean("IS_FINISHED", isGameFinished)
+        outState.putStringArrayList("CURRENT_OPTIONS", ArrayList(currentOptions))
     }
 
     override fun onDestroyView() {

@@ -10,26 +10,34 @@
         android:id="@+id/tvTitle"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Факты о животных"
-        android:textSize="30sp"
+        android:text="Animal Facts"
+        android:textSize="32sp"
         android:textStyle="bold"
         android:gravity="center"
-        android:layout_marginBottom="16dp" />
+        android:layout_marginBottom="12dp" />
 
     <TextView
-        android:id="@+id/tvSubtitle"
+        android:id="@+id/tvStats"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Проверь, насколько хорошо ты знаешь удивительный мир фауны!"
+        android:text="Собрано в коллекции: 0 из 5\nЛучший рекорд: 0"
         android:textSize="16sp"
         android:gravity="center"
-        android:layout_marginBottom="40dp" />
+        android:layout_marginBottom="36dp" />
 
     <Button
         android:id="@+id/button_first"
-        android:layout_width="220dp"
+        android:layout_width="240dp"
         android:layout_height="60dp"
         android:text="Начать игру"
+        android:textSize="18sp"
+        android:layout_marginBottom="16dp" />
+
+    <Button
+        android:id="@+id/btnEncyclopedia"
+        android:layout_width="240dp"
+        android:layout_height="60dp"
+        android:text="Энциклопедия"
         android:textSize="18sp" />
 
 </LinearLayout>
